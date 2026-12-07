@@ -1,0 +1,16 @@
+# Chaves secretas: nunca enviar para o Git
+.env
+
+# Ambiente virtual do Python
+venv/
+.venv/
+
+# Backups locais (podem conter dados dos leads)
+backups/
+
+# Arquivos temporários do Python
+__pycache__/
+*.pyc
+
+# Configurações locais do Streamlit (podem conter segredos)
+.streamlit/secrets.toml

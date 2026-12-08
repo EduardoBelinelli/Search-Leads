@@ -1,0 +1,3 @@
+# Ferramentas só para desenvolvimento (testes automáticos)
+-r requirements.txt
+pytest>=8.0

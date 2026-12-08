@@ -1,0 +1,37 @@
+# Aparência da tela do sistema (estética "enterprise": neutra, densa e precisa)
+
+[theme]
+base = "light"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFontWeights = [650, 600, 600, 600, 600, 600]
+baseFontSize = 14
+primaryColor = "#2457E6"
+backgroundColor = "#F6F7F9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+linkColor = "#2457E6"
+borderColor = "#E3E7ED"
+showWidgetBorder = true
+baseRadius = "8px"
+buttonRadius = "6px"
+dataframeBorderColor = "#E3E7ED"
+dataframeHeaderBackgroundColor = "#F8FAFC"
+showSidebarBorder = false
+
+# Barra lateral escura, como em painéis corporativos
+[theme.sidebar]
+primaryColor = "#4C7DFF"
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#141D2E"
+textColor = "#E2E8F0"
+linkColor = "#8FB0FF"
+borderColor = "#25314A"
+
+# Esconde o botão "Deploy" e deixa só o menu essencial
+[client]
+toolbarMode = "minimal"
+
+# Não envia estatísticas de uso para o Streamlit
+[browser]
+gatherUsageStats = false

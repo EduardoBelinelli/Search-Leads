@@ -29,9 +29,9 @@ Regras (fáceis de ajustar, mude os números abaixo se quiser):
 O total nunca passa de 100.
 
 Classificação:
-    🔥 Quente  = 70 ou mais
-    🟡 Morno   = 40 a 69
-    ⚪ Frio    = abaixo de 40
+    Quente  = 70 ou mais
+    Morno   = 40 a 69
+    Frio    = abaixo de 40
 """
 
 import re
@@ -90,64 +90,84 @@ def e_celular(telefone) -> bool:
     return len(digitos) == 11 and digitos[2] == "9"
 
 
-def calcular_score(lead: dict) -> int:
-    """Calcula o score (0 a 100). Campos vazios simplesmente não somam pontos."""
-    pontos = 0
+def explicar_score(lead: dict) -> list[tuple[str, int]]:
+    """
+    Cada regra que somou pontos, na ordem: [("Sem site", 50), ("Celular", 10)...].
+    Regras que não somaram nada também aparecem, com 0, para a explicação
+    mostrar o que faltou (ex: ("Tem site próprio", 0)).
+    """
+    itens: list[tuple[str, int]] = []
 
     # Site
     website = lead.get("website")
     if _vazio(website):
-        pontos += 50
+        itens.append(("Sem site", 50))
     elif e_rede_social(website):
-        pontos += 40
+        itens.append(("Só rede social no lugar do site", 40))
+    else:
+        itens.append(("Tem site próprio", 0))
 
     # Avaliações
     avaliacoes = _numero(lead.get("total_avaliacoes")) or 0
     if avaliacoes >= 200:
-        pontos += 25
+        itens.append(("200+ avaliações no Google", 25))
     elif avaliacoes >= 50:
-        pontos += 20
+        itens.append(("50 a 199 avaliações no Google", 20))
     elif avaliacoes >= 15:
-        pontos += 12
+        itens.append(("15 a 49 avaliações no Google", 12))
     elif avaliacoes >= 1:
-        pontos += 5
+        itens.append(("1 a 14 avaliações no Google", 5))
+    else:
+        itens.append(("Sem avaliações no Google", 0))
 
     # Nota
     nota = _numero(lead.get("nota_google")) or 0
     if nota >= 4.5:
-        pontos += 15
+        itens.append(("Nota 4,5 ou mais", 15))
     elif nota >= 4.0:
-        pontos += 10
+        itens.append(("Nota 4,0 a 4,4", 10))
     elif nota >= 3.5:
-        pontos += 5
+        itens.append(("Nota 3,5 a 3,9", 5))
+    else:
+        itens.append(("Nota abaixo de 3,5 (ou sem nota)", 0))
 
     # Telefone
     telefone = lead.get("telefone")
     if e_celular(telefone):
-        pontos += 10
+        itens.append(("Celular (WhatsApp)", 10))
     elif not _vazio(telefone):
-        pontos += 5
+        itens.append(("Telefone fixo", 5))
+    else:
+        itens.append(("Sem telefone", 0))
 
     # Instagram aceito + sem site próprio (sugestão pendente não conta)
     sem_site_proprio = _vazio(website) or e_rede_social(website)
     if sem_site_proprio and not _vazio(lead.get("instagram")):
-        pontos += 10
+        itens.append(("Instagram ativo e sem site", 10))
 
-    return min(pontos, 100)
+    return itens
+
+
+def calcular_score(lead: dict) -> int:
+    """Calcula o score (0 a 100). Campos vazios simplesmente não somam pontos."""
+    return min(sum(pontos for _, pontos in explicar_score(lead)), 100)
 
 
 def classificar(score) -> tuple[str, str]:
-    """Devolve (emoji, nome): ('🔥', 'Quente'), ('🟡', 'Morno') ou ('⚪', 'Frio')."""
+    """
+    Devolve (chave do ícone, nome): ('quente', 'Quente'), ('morno', 'Morno')
+    ou ('frio', 'Frio'). A chave aponta para o dicionário de src/icones.py.
+    """
     valor = _numero(score) or 0
     if valor >= SCORE_QUENTE:
-        return "🔥", "Quente"
+        return "quente", "Quente"
     if valor >= SCORE_MORNO:
-        return "🟡", "Morno"
-    return "⚪", "Frio"
+        return "morno", "Morno"
+    return "frio", "Frio"
 
 
 def rotulo_score(score) -> str:
-    """Texto curto para a tela, ex: '🔥 85'."""
+    """Texto curto, ex: 'Quente 85'."""
     if _numero(score) is None:
         return "-"
-    return f"{classificar(score)[0]} {int(_numero(score))}"
+    return f"{classificar(score)[1]} {int(_numero(score))}"

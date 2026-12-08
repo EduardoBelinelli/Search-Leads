@@ -20,19 +20,34 @@ My_Lead/
 ├── requirements-dev.txt → bibliotecas extras para rodar os testes (pytest)
 ├── pytest.ini           → configuração dos testes automáticos
 ├── tests/
-│   └── test_instagram.py → testes automáticos do Instagram
+│   ├── test_instagram.py → testes automáticos do Instagram
+│   ├── test_busca_vistos.py → testes dos leads vistos (48 h) e das páginas do Google
+│   ├── test_painel.py    → testes das contas das telas Início e Dashboard
+│   ├── test_icones_mensagens.py → testes dos ícones e das mensagens do WhatsApp
+│   ├── test_componentes.py → testes da tag de status, do avatar e da paginação
+│   ├── test_instagram_manual.py → testes do Instagram colado à mão no perfil
+│   └── test_score_explicacao.py → testes da explicação do score
 ├── .env.example         → modelo do arquivo de chaves
 ├── .env                 → SUAS chaves (você cria; nunca compartilhe)
 ├── .gitignore           → diz ao Git para não salvar .env e venv
+├── mensagens.json       → (criado ao salvar na tela Mensagens) seus textos do WhatsApp
 ├── .streamlit/
-│   └── config.toml      → cores e aparência da tela
+│   └── config.toml      → cores dos widgets nativos (tema escuro)
 ├── sql/
 │   ├── criar_tabelas.sql → comando que cria a tabela no Supabase
 │   ├── adicionar_coluna_uf.sql → adiciona a coluna de estado (UF)
 │   ├── adicionar_colunas_instagram.sql → adiciona as colunas do Instagram
 │   ├── adicionar_colunas_instagram_cascata.sql → colunas da cascata do Instagram
-│   └── limpar_instagram_busca.sql → devolve para "sugestão" os @ aceitos pela busca
+│   ├── limpar_instagram_busca.sql → devolve para "sugestão" os @ aceitos pela busca
+│   ├── criar_tabela_leads_vistos.sql → tabela dos leads vistos nas últimas 48 horas
+│   ├── limpeza_automatica_opcional.sql → (opcional) limpa os vistos a cada hora com pg_cron
+│   └── adicionar_coluna_categoria.sql → coluna "categoria" (favorito ou referência)
 ├── src/
+│   ├── estilo.py        → padrão visual (CSS do tema escuro e do menu) usado por todas as telas
+│   ├── icones.py        → dicionário central de ícones (Material Symbols)
+│   ├── componentes.py   → pedaços de HTML reutilizados (tag de status, avatar, paginação)
+│   ├── mensagens.py     → modelos da mensagem do WhatsApp (tela Mensagens)
+│   ├── painel.py        → contas das telas Início e Dashboard (números, trajetória, funil, próximos passos)
 │   ├── database.py      → funções para salvar e ler leads no banco
 │   ├── busca_leads.py   → busca negócios na Google Places API (New)
 │   ├── localidades.py   → estados e cidades (API do IBGE)
@@ -125,13 +140,13 @@ funciona.
 4. Cole no `.env`, depois de `BRAVE_SEARCH_API_KEY=`, e salve o arquivo.
    Não precisa reiniciar o sistema: é só recarregar a página (**F5**).
 
-> 💰 A busca na Brave roda **sozinha** em toda busca de leads, para os
+> **Custo:** A busca na Brave roda **sozinha** em toda busca de leads, para os
 > resultados que Google e site não resolveram: até 4 consultas por lead,
 > parando na primeira que achar. Há um limite de segurança de **60
 > consultas por busca** (constante `LIMITE_CONSULTAS_BRAVE` em
 > `src/instagram.py`); os leads que passarem do limite ficam "pendentes".
 
-> ⚠️ A chave secreta dá acesso total ao seu banco. Use só no seu computador,
+> **Atenção:** A chave secreta dá acesso total ao seu banco. Use só no seu computador,
 > nunca mande para ninguém e nunca coloque em sites públicos ou no GitHub.
 > O `.gitignore` já impede que o `.env` vá para o Git.
 
@@ -170,8 +185,19 @@ feito, a tela mostra um aviso amarelo e não deixa favoritar.
 `sql/adicionar_colunas_instagram_cascata.sql`. Ele cria `instagram_status`,
 `instagram_confianca` e `instagram_tentativas`, libera a origem `busca` e
 marca os favoritos antigos sem Instagram como "pendente" (para o botão
-**🔁 Reprocessar Instagram**). Enquanto isso não for feito, a tela mostra o
+**Reprocessar Instagram**). Enquanto isso não for feito, a tela mostra o
 aviso amarelo.
+
+**Atualização (leads vistos nas últimas 48 horas):** rode
+`sql/criar_tabela_leads_vistos.sql`. Ele cria a tabela `leads_vistos` (só
+`place_id` e `visto_em`), com RLS ligado e permissão só para a chave secreta
+(`service_role`). Enquanto isso não for feito, a busca funciona, mas não
+esconde os leads já vistos (o resumo da busca avisa).
+
+**Atualização (Referências):** rode `sql/adicionar_coluna_categoria.sql`.
+Ele cria a coluna `categoria` (`'favorito'` ou `'referencia'`); todos os
+leads que já existem ficam como `'favorito'`. Enquanto isso não for feito,
+o botão **Referência** mostra um erro pedindo para rodar o arquivo.
 
 ### 7. Testar a conexão
 
@@ -206,9 +232,11 @@ barbearias **sem salvar nada** e mostra:
 
 Para favoritar leads, use a tela (passo 9).
 
-> 💰 Cada busca faz **uma única chamada** ao Google (até 20 resultados),
-> cobrada uma vez. Telefone, site e nota ficam na faixa de preço
-> "Enterprise" do Text Search, que é a mais cara.
+> **Custo:** Cada página do Google (até 20 resultados) é **uma chamada cobrada**.
+> Normalmente uma busca usa uma página; só pede mais (até 3) quando
+> precisa completar a quantidade porque alguns leads estavam escondidos.
+> Telefone, site e nota ficam na faixa de preço "Enterprise" do Text
+> Search, que é a mais cara.
 
 ### 9. Abrir a tela do sistema
 
@@ -228,9 +256,79 @@ e aperte **Ctrl + C**.
 ## Como usar a tela
 
 **A ideia:** a busca traz candidatos, você escolhe os bons. Só os leads que
-você **favoritar** são salvos no banco e aparecem em **Meus leads**.
+você **favoritar** são salvos no banco e aparecem em **Meus leads**. Os que
+você marcar como **referência** (site ou Instagram bonito, para inspiração)
+vão para a tela **Referências**.
 
-### Barra lateral (esquerda): Nova busca
+### Menu lateral
+
+No alto da barra lateral fica o nome do sistema. Embaixo, o menu é dividido
+em **grupos que abrem e fecham** (clique no título do grupo; a setinha à
+direita gira):
+
+| Grupo | Telas | Começa |
+|---|---|---|
+| **Prospecção** | Início · Meus leads · Referências | aberto |
+| **Análise** | Dashboard | aberto |
+| **Configurações** | Mensagens · Configurações | fechado |
+
+- A tela aberta fica destacada em verde, e o grupo dela **nunca fecha**.
+- Os outros grupos lembram se você abriu ou fechou enquanto a aba do
+  navegador estiver aberta.
+- O **Início** abre primeiro.
+
+### Padrão visual (tema escuro)
+
+Todas as telas seguem o mesmo estilo de "painel de operações": fundo quase
+preto, cartões com borda fina, textos em cinza neutro e **um** destaque em
+verde-esmeralda (botão principal, números positivos, links). O ponto verde
+pulsando no topo de cada tela indica que o **Supabase está conectado**; se
+ficar âmbar e parado, a conexão falhou.
+
+- As cores e classes ficam em `src/estilo.py`; as cores dos campos, menus e
+  da tabela ficam em `.streamlit/config.toml`. Toda tela nova usa essas
+  variáveis, para tudo continuar combinando.
+- Movimento só onde ajuda: botões "afundam" de leve ao clicar, a setinha
+  do menu gira rápido (200 ms) e nada anima nas ações que você repete o dia
+  todo. Se o Windows estiver com "efeitos de animação" desligados, o pulso,
+  o clique e a setinha ficam parados.
+- **Ícones em vez de emojis:** todos os ícones são do Google (Material
+  Symbols) e ficam num só lugar: `src/icones.py`. Para trocar um ícone em
+  todas as telas, mude só o valor lá (ex: `"favoritar": ":material/star:"`).
+  A mesma ação usa sempre o mesmo ícone: Favoritar = estrela, Referência =
+  marcador, Dispensar = X, WhatsApp = balão, Remover = lixeira, Sugestão =
+  lâmpada, Reprocessar = setas girando.
+
+### Início
+
+Conta **só os favoritos** (referências aparecem num card à parte).
+
+- **Cards de status**: Favoritos (com quantos entraram nos últimos 7 dias),
+  Sem site, Contatados, Em conversa (respondeu ou negociando), Fechados (com
+  a taxa de conversão sobre os contatados) e Referências.
+- **Próximos passos**, em ordem de prioridade:
+  - **Abordar agora**: favoritos ainda "Novo", os melhores primeiro (com a
+    etiqueta do score), avisando se já dá para abrir o WhatsApp;
+  - **Retomar contato**: quem respondeu ou está negociando, depois quem foi
+    contatado e não respondeu, dos mais parados para os menos;
+  - **Instagram**: quantas sugestões esperam confirmação.
+
+  As linhas usam o mesmo formato da lista de Meus leads. O botão **Abrir**
+  abre o **perfil do lead** em pop-up ali mesmo (veja "Perfil do lead"
+  mais abaixo); **Revisar** abre a revisão do Instagram.
+
+### Dashboard
+
+- **Trajetória do pipeline**: linha com o total de favoritos ao fim de cada
+  dia, nos últimos 30 dias. Passe o mouse para ver o número de cada dia.
+- **Funil por status**: quantos favoritos estão em cada etapa.
+- **Desempenho por nicho**: leads, % sem site, contatados e fechados de cada
+  nicho.
+
+### Nova busca (no topo de Meus leads)
+
+Os campos ficam todos numa linha, no painel **Nova busca**:
+
 
 1. Escolha o **nicho** na lista. Se não estiver lá, escolha
    **"Outro (digitar)"** e escreva (ex: `fisioterapeuta`).
@@ -240,10 +338,25 @@ você **favoritar** são salvos no banco e aparecem em **Meus leads**.
 3. Em **Quantidade de leads**, escolha de 1 a 20 (o limite fica na
    constante `LIMITE_MAXIMO_LEADS`, em `src/busca_leads.py`).
 4. Clique em **Buscar leads**. Em alguns segundos aparece o resumo:
-   **pedidos**, **encontrados no Google**, **já nos favoritos** (ficam
-   escondidos, para você não avaliar duas vezes) e **novos para avaliar**.
-   Por isso a lista pode ter menos leads do que você pediu: o resumo explica
-   o motivo.
+   **pedidos**, **ocultados · vistos nas últimas 48h**, **ocultados · já
+   salvos** (favoritos e referências), **páginas do Google usadas** e
+   **novos para avaliar**, mais uma linha do Instagram (com o ícone de
+   cada fonte).
+
+   **Leads vistos nas últimas 48 horas:** todo lead que aparece na lista
+   fica escondido das próximas buscas por 48 horas, mesmo que você só o
+   dispense. Assim cada busca traz gente nova. O banco guarda **só** o
+   `place_id` (o ID do Google) e a data, na tabela `leads_vistos`. No começo
+   de cada busca, os registros com mais de 48 horas são apagados. O prazo
+   fica na constante `HORAS_LEADS_VISTOS`, em `src/database.py`.
+
+   **Completar a quantidade:** se, depois de esconder os vistos e os salvos,
+   sobrar menos do que você pediu, a busca pede a **próxima página** ao
+   Google (cada página traz até 20 e é cobrada à parte), até no máximo
+   **3 páginas** por busca (constante `MAX_PAGINAS_GOOGLE`, em
+   `src/busca_leads.py`). Ela para assim que completa. Se mesmo assim faltar,
+   o resumo explica: "o Google não tinha mais resultados" ou "parei no
+   limite de 3 páginas".
 5. Se você ainda tiver resultados sem avaliar, aparece um aviso perguntando
    se quer **Substituir** a lista ou **Cancelar**.
 6. Se algo der errado (chave do Google, cota, internet, Supabase), aparece
@@ -251,12 +364,17 @@ você **favoritar** são salvos no banco e aparecem em **Meus leads**.
 
 ### Resultados da busca
 
-Aparecem no topo, do maior para o menor **score**:
+Aparecem logo abaixo da Nova busca, do maior para o menor **score**. A
+etiqueta do score tem um ícone: fogo = **Quente** (70 ou mais), termômetro =
+**Morno** (40 a 69), floco de neve = **Frio** (abaixo de 40). Cada linha tem
+três botões (passe o mouse para ver o nome):
 
-- 🔥 **Quente** (70 ou mais) · 🟡 **Morno** (40 a 69) · ⚪ **Frio** (abaixo de 40)
-- **⭐ Favoritar**: salva o lead em Meus leads (status "Novo") e tira da lista.
-- **✖️ Dispensar**: só tira da lista. Nada é gravado; ele pode aparecer de
-  novo numa próxima busca.
+- **Favoritar** (estrela): salva o lead em Meus leads (status "Novo") e tira da lista.
+- **Referência** (marcador): salva o negócio como **inspiração** (não é um
+  lead para vender) e tira da lista. Ele vai para a tela Referências.
+  Aparece uma confirmação no canto da tela.
+- **Dispensar** (X): só tira da lista. Nada é gravado; ele volta a poder
+  aparecer em buscas depois de 48 horas.
 - **Favoritar todos os quentes** e **Dispensar todos os restantes** fazem
   isso de uma vez.
 
@@ -264,9 +382,10 @@ Aparecem no topo, do maior para o menor **score**:
 > recarregar a página, eles somem (os favoritos continuam salvos).
 
 A coluna **Instagram** mostra o @ (clique para abrir numa nova aba) e de
-onde ele veio: 📍 Google, 🌐 site ou 🔎 busca. Quando a busca achou um
-perfil só "provável", aparece **💡 @sugestão**: ao favoritar, ela vai junto
-e você confirma no painel do lead (veja a seção **Instagram** mais abaixo).
+onde ele veio (ícone de pino = Google, globo = site, lupa = busca). Quando a
+busca achou um perfil só "provável", aparece a **lâmpada com o @sugestão**:
+ao favoritar, ela vai junto
+e você confirma no perfil do lead (veja a seção **Instagram** mais abaixo).
 
 **Como o score é calculado** (de 0 a 100, regras em `src/score.py`):
 sem site vale 50 pontos (só Instagram/Linktree vale 40); muitas avaliações
@@ -278,7 +397,8 @@ contam. O total nunca passa de 100.
 
 #### Cards (topo)
 
-- **Favoritos**: todos os leads salvos.
+- **Favoritos**: todos os favoritos (referências não entram em nenhum
+  número, filtro ou lista de Meus leads).
 - **Sem site**: negócios sem site, os melhores para oferecer seu serviço.
 - **Contatados**: leads com status Contatado, Respondeu, Negociando ou Fechado.
 - **Fechados**: vendas fechadas.
@@ -291,29 +411,77 @@ não encontrado / pendente),
 digite parte do **nome** (não precisa de acento nem de maiúsculas) ou marque
 **Só sem site**. A tabela muda na hora.
 
-#### Tabela
+#### Lista de favoritos
 
-Ordenada pelo **score** e depois pelo **número de avaliações**. Clique no
-nome de uma coluna para ordenar por ela.
+Uma lista em formato de tabela, com as colunas **Score · Lead · Local ·
+Contato · Instagram · Status · Ação**:
 
-#### Detalhes do lead
+- **Score**: a etiqueta com a cor da temperatura (quente, morno, frio);
+- **Lead**: o nome em negrito e o nicho embaixo, em cinza;
+- **Local**: cidade - UF;
+- **Contato**: ícones do que o lead tem. O telefone liga (no celular) e o
+  globo abre o site numa nova aba. Sem nenhum dos dois aparece "—";
+- **Instagram**: o @ (clique para abrir o perfil) ou "—";
+- **Status**: a tag de status (veja abaixo);
+- **Ação**: o botão **Abrir**, que abre o perfil do lead em pop-up.
 
-Marque a **caixinha à esquerda** de uma linha da tabela. Embaixo aparece:
+Os melhores leads aparecem primeiro (score e, depois, número de
+avaliações). São **20 por página**, com **Anterior / Próxima** e o texto
+"Mostrando 1–20 de 57". Ao mudar um filtro, a lista volta para a página 1.
 
-- todos os dados do lead e os botões **Ver no Google Maps** e **Abrir site**;
-- a **mensagem de abordagem** (pode editar) e o botão **Abrir WhatsApp**,
-  que abre a conversa com a mensagem pronta. Sem telefone, o botão fica
-  desativado;
-- o **status** e as **observações**. Clique em **Salvar** para gravar no
-  Supabase. Aparece uma confirmação no canto da tela;
-- o bloco **Instagram** (veja abaixo);
-- **Remover dos favoritos**: pede confirmação e apaga o lead do banco.
+#### Tag de status
+
+Cada status tem uma cor fixa, igual em todas as telas (lista, Próximos
+passos e perfil): **Novo** cinza, **Contatado** azul, **Respondeu** âmbar,
+**Negociando** violeta (com o pontinho pulsando devagar, o único que
+anima), **Fechado** verde e **Descartado** vermelho. Quem ativou "reduzir
+movimento" no sistema não vê o pulso. A função fica em
+`src/componentes.py` (`tag_status`).
+
+#### Perfil do lead (pop-up)
+
+Abre ao clicar em **Abrir** (na lista ou nos Próximos passos do Início),
+entrando de baixo para cima por cima da tela, que fica escurecida. Para
+fechar: **X**, tecla **Esc** ou clique fora. Tem:
+
+- **Topo**: as iniciais do negócio num círculo (a cor depende do nicho),
+  o nome, nicho · cidade, a tag de status e o score;
+- **Números**: Score, Nota do Google e Avaliações;
+- **Links**: **WhatsApp**, **Telefone**, **Site**, **Instagram** e
+  **Google Maps**. Os que o lead não tem ficam desativados. O WhatsApp abre
+  a conversa com a mensagem pronta; em **Mensagem do WhatsApp** (logo
+  abaixo) você pode editar o texto só para este lead;
+- **Instagram**: o @ com a origem e a confiança, a sugestão com
+  **Confirmar / Rejeitar**, a linha do tempo das tentativas e, quando nada
+  foi encontrado, a busca manual (veja "Instagram" mais abaixo);
+- **Como o score foi calculado**: cada regra e os pontos que ela deu;
+- **Acompanhamento**: status e observações, com **Salvar** (aparece uma
+  confirmação no canto da tela e a lista atrás já mostra a mudança);
+- **Rodapé**, discreto: **Mover para referências** (sai de Meus leads e vai
+  para Referências, mantendo status e observações) e **Remover dos
+  favoritos** (pede confirmação e apaga o lead do banco).
 
 #### Exportar CSV
 
-O botão **Exportar CSV** (acima da tabela) baixa os leads que estão
+O botão **Exportar CSV** (acima da lista) baixa os leads que estão
 aparecendo, já com os filtros aplicados. O arquivo abre direto no Excel,
-com acentos e colunas separadas certinho.
+com acentos e colunas separadas certinho. Ele inclui a coluna
+**Categoria** (Favorito ou Referência); a tela Referências tem o mesmo botão.
+
+### Referências
+
+Negócios com site ou Instagram bonito que você guardou para se inspirar ao
+criar sites. Ficam na mesma tabela `leads`, com `categoria = 'referencia'`
+(os favoritos têm `categoria = 'favorito'`).
+
+- **Cards em grade**, dos mais recentes para os mais antigos: nome, nicho,
+  cidade e os links do **site**, do **Instagram** e do **Google Maps**.
+- **Filtro por nicho** e **busca por nome** (sem ligar para acento).
+- **O que eu gostei**: anotação livre por referência (cores, layout, fotos,
+  textos...). Clique em **Salvar anotação**. Fica no campo `observacoes`.
+- **Mover para favoritos**: vira lead para vender, em Meus leads, com
+  status "Novo".
+- **Remover**: pede confirmação e apaga a referência do banco.
 
 ### Instagram (cascata automática)
 
@@ -322,9 +490,9 @@ Todo lead que chega **sem Instagram** passa sozinho pelas fontes abaixo,
 leads, **antes** da lista aparecer, com a barra "Procurando Instagram: 7 de
 20" (5 leads ao mesmo tempo).
 
-1. **📍 Google** (grátis): o "site" que o Google informa é um perfil do
+1. **Google** (grátis): o "site" que o Google informa é um perfil do
    Instagram. Origem `google`, e o lead conta como **sem site**.
-2. **🌐 Site** (grátis): se o negócio tem site de verdade, o sistema junta
+2. **Site** (grátis): se o negócio tem site de verdade, o sistema junta
    **todos** os links de Instagram da página inicial, de até 3 páginas
    internas (links com "contato", "contact", "sobre", "about",
    "fale-conosco") e de agregadores (**linktr.ee**, **linkin.bio**,
@@ -337,13 +505,13 @@ leads, **antes** da lista aparecer, com a barra "Procurando Instagram: 7 de
      `CONTAS_NUNCA_DO_LEAD`, no topo de `src/instagram.py`: complete à vontade;
    - compara cada @ que sobrou com o nome do negócio (nota de 0 a 100).
      **Aceita** (origem `site`) só se a nota for 60 ou mais **e** não houver
-     outro candidato a menos de 10 pontos. Senão, o melhor vira **💡
-     sugestão** e a busca na Brave ainda é tentada.
+     outro candidato a menos de 10 pontos. Senão, o melhor vira
+     **sugestão** e a busca na Brave ainda é tentada.
 
    Até 5 segundos por página; uma página com erro não atrapalha as outras.
    Em páginas de plataforma (iFood, Doctoralia...) as páginas internas não
    são abertas.
-3. **🔎 Busca na Brave** (gasta cota): tenta até 4 consultas, **uma por vez**,
+3. **Busca na Brave** (gasta cota): tenta até 4 consultas, **uma por vez**,
    parando na primeira com resultado bom:
    1. `site:instagram.com "nome" cidade`
    2. `site:instagram.com "nome" nicho cidade`
@@ -355,7 +523,7 @@ leads, **antes** da lista aparecer, com a barra "Procurando Instagram: 7 de
    confiança de 0 a 100**, comparando o nome do negócio (sem acentos) com o
    @, com o título e com a descrição do resultado, mais pontos se a cidade
    ou o nicho aparecem. Regras (bem rígidas):
-   - **aceito sozinho** (origem `busca`, 🔎) só com nota **85 ou mais** E
+   - **aceito sozinho** (origem `busca`) só com nota **85 ou mais** E
      (a cidade aparece no título/descrição OU o @ contém a parte distintiva
      do nome, ou seja, o nome sem as palavras genéricas, com 4+ letras);
    - **nome genérico** (sem as palavras genéricas sobra menos de 4 letras,
@@ -365,7 +533,7 @@ leads, **antes** da lista aparecer, com a barra "Procurando Instagram: 7 de
    - **dois perfis com notas próximas** (diferença menor que 10): nenhum é
      aceito, o melhor vira sugestão;
    - contas de plataforma (mesma lista do site): ignoradas;
-   - nota **50 ou mais** sem aceite: **💡 sugestão**; abaixo de 50: descartado.
+   - nota **50 ou mais** sem aceite: **sugestão**; abaixo de 50: descartado.
 
    Os pesos e limites ficam no topo de `src/instagram.py`, com comentários.
 4. **Não encontrado**: nenhuma fonte achou. O lead fica com status "não
@@ -376,7 +544,7 @@ leads, **antes** da lista aparecer, com a barra "Procurando Instagram: 7 de
 consultas atingido, cota acabou, erro ou chave não configurada).
 
 **Quem vence quando há conflito** (a mais confiável sempre ganha):
-✅ confirmado por você > 📍 Google > 🌐 site > 🔎 busca > 💡 sugestão.
+confirmado por você > Google > site > busca > sugestão.
 
 - Nada automático muda um Instagram que você confirmou.
 - Nenhuma fonte usa um @ que você rejeitou ou removeu.
@@ -384,17 +552,17 @@ consultas atingido, cota acabou, erro ou chave não configurada).
   estão pendentes (ou "não encontrado" há mais de 30 dias). Só os campos do
   Instagram mudam; status e observações nunca são tocados.
 
-**Resumo da busca** (barra lateral), por exemplo:
-`Instagram: 14 de 20 — 📍 4 Google, 🌐 5 site, 🔎 5 busca | 💡 2 sugestões |
-4 não encontrados | 47 consultas Brave usadas`. Se o limite de consultas
+**Resumo da busca** (no painel Nova busca), por exemplo:
+"14 de 20 com Instagram · 4 Google · 5 site · 5 busca · 2 sugestões ·
+4 não encontrados · 47 consultas Brave", cada parte com o ícone da fonte. Se o limite de consultas
 for atingido ou a Brave der erro / ficar sem cota, aparece um aviso: só a
 etapa da Brave para, Google e site continuam.
 
-**🔍 Revisar Instagram** (no topo de Meus leads): lista os Instagrams
+**Revisar Instagram** (no topo de Meus leads): lista os Instagrams
 ainda não confirmados e as sugestões, com nome, cidade, @, origem,
 confiança e a linha do tempo das tentativas (os de menor confiança
-primeiro). **✅ Correto** confirma; **❌ Errado** coloca o @ na lista de
-rejeitados e limpa o campo. Ali também fica **🔁 Refazer fonte site**, que
+primeiro). **Correto** confirma; **Errado** coloca o @ na lista de
+rejeitados e limpa o campo. Ali também fica **Refazer fonte site**, que
 roda a cascata de novo, com as regras atuais, nos leads cujo Instagram veio
 do site (o @ antigo só fica se as regras novas o aceitarem).
 
@@ -402,29 +570,42 @@ do site (o @ antigo só fica se as regras novas o aceitarem).
 `sql/limpar_instagram_busca.sql` no SQL Editor do Supabase. Ele devolve
 para **sugestão** todos os Instagrams de origem `busca` (sem mexer nos
 `confirmado`, `google` e `site`) e recalcula o score. Depois revise um por
-um em **🔍 Revisar Instagram**.
+um em **Revisar Instagram**.
 
-**🔁 Reprocessar Instagram** (ao lado de "Exportar CSV"): roda a cascata
+**Reprocessar Instagram** (ao lado de "Exportar CSV"): roda a cascata
 nos favoritos com status "pendente", ou "não encontrado" há mais de 30
 dias. Antes de começar, mostra quantos serão processados e pede
 confirmação.
 
-**No painel do lead:**
+**No perfil do lead (pop-up):**
 
-- **Linha do tempo** da última procura, por exemplo:
-  `📍 Google: não tinha → 🌐 Site: 2 páginas, nada → 🔎 Busca 'nome + cidade': @fulano (confiança 82) ✅`
-- **💡 Sugestão: @usuario**: abra o perfil e clique em **✅ Confirmar**
-  (vira o Instagram do lead, origem "confirmado") ou **❌ Rejeitar** (a
+- **Linha do tempo** da última procura, uma etapa depois da outra, cada uma
+  com o ícone da fonte, por exemplo: "Google: não tinha > Site: 2 páginas,
+  nada > Busca 'nome + cidade': @fulano (confiança 82)" e, no fim, um ícone
+  verde de aceito, a lâmpada de sugestão ou o relógio de pendente.
+- **Sugestão: @usuario** (com a lâmpada): abra o perfil e clique em
+  **Confirmar** (vira o Instagram do lead, origem "confirmado") ou **Rejeitar** (a
   sugestão some e esse @ nunca mais volta para esse lead).
 - **Remover Instagram** (pede confirmação): tira o @ do lead e coloca na
   lista de rejeitados, para ele não voltar por nenhuma fonte.
-- **🔁 Buscar Instagram de novo**: roda a cascata completa só para esse
+- **Buscar Instagram de novo**: roda a cascata completa só para esse
   lead, ignorando a data da última procura.
+- **Procurar Instagram** (lupa): só aparece no perfil, e só quando o lead
+  **não tem Instagram nem sugestão pendente** (status "não encontrado" ou
+  "pendente"). Abre numa nova aba a pesquisa do Google
+  `"nome do negócio" cidade instagram`. Achou? Cole o **@** ou o **link do
+  perfil** no campo **Colar @ ou link do perfil** e clique em **Salvar**: o
+  @ é normalizado do mesmo jeito que nas fontes automáticas e gravado como
+  **confirmado** (status "encontrado"). Links de post, reel ou story são
+  recusados, com uma mensagem explicando. Se esse @ estava na lista de
+  rejeitados, ele sai de lá (você disse que é o certo).
 
 ### Testes automáticos
 
-Para conferir a normalização do @, a remoção de palavras genéricas e a nota
-de confiança (não usa internet nem o banco):
+Para conferir a normalização do @ (inclusive o colado à mão no perfil), a
+remoção de palavras genéricas, a nota de confiança, os leads vistos (48 h),
+as páginas do Google, os ícones, as mensagens do WhatsApp, a tag de status,
+a paginação e a explicação do score (não usa internet nem o banco):
 
 ```powershell
 .\venv\Scripts\Activate.ps1
@@ -432,7 +613,36 @@ pip install -r requirements-dev.txt   # só na primeira vez
 python -m pytest
 ```
 
-### Configurações (barra lateral, recolhível)
+### Mensagens (grupo Configurações)
+
+Aqui você escreve a **primeira mensagem de WhatsApp**. São dois textos: um
+para quem **não tem site** (ou só tem rede social) e outro para quem **já
+tem site**. O sistema escolhe sozinho o texto certo para cada lead.
+
+- Escreva **{nome}** onde deve entrar o nome do negócio. Também valem
+  **{cidade}** e **{nicho}**.
+- Ao lado de cada texto aparece uma **prévia** com um negócio de exemplo.
+- **Salvar mensagens** grava os textos no arquivo `mensagens.json`, na pasta
+  do projeto (não mexe no banco). **Restaurar padrão** volta ao texto
+  original.
+- No perfil do lead (Mensagem do WhatsApp) você ainda pode ajustar o texto só daquela conversa.
+
+### Configurações (grupo Configurações)
+
+**Leads vistos nas últimas 48 horas**: mostra quantos leads estão
+escondidos das buscas agora. O botão **Esquecer leads vistos** (pede
+confirmação) apaga a tabela `leads_vistos` inteira, para todos poderem
+aparecer de novo já na próxima busca. Favoritos e referências não mudam.
+
+**Limpeza automática (opcional):** o programa já limpa os vistos antigos a
+cada busca. Se quiser que o Supabase limpe sozinho a cada hora, mesmo com o
+programa fechado:
+
+1. No Supabase, abra **Database → Extensions**, procure **pg_cron** e ligue
+   a chave (**Enable**).
+2. Abra o **SQL Editor**, cole o arquivo `sql/limpeza_automatica_opcional.sql`
+   e clique em **Run**.
+3. Para desligar depois: `select cron.unschedule('limpar_leads_vistos');`
 
 **Limpar leads antigos não trabalhados**: apaga os leads salvos pela versão
 antiga do sistema (que gravava todos os resultados) que continuam com status
@@ -453,7 +663,7 @@ streamlit run app.py
 
 ## Segurança
 
-- A tabela `leads` tem **Row Level Security (RLS)** ligado e nenhuma
-  política pública. Ou seja: ninguém consegue ler seus leads usando a chave
+- As tabelas `leads` e `leads_vistos` têm **Row Level Security (RLS)**
+  ligado e nenhuma política pública. Ou seja: ninguém consegue ler seus leads usando a chave
   pública do projeto. Só a chave secreta (que fica no seu `.env`) acessa.
 - O programa nunca mostra o valor das chaves na tela nem em logs.

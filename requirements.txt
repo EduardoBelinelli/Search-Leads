@@ -1,4 +1,4 @@
-streamlit>=1.40
+streamlit>=1.68
 supabase>=2.20
 python-dotenv>=1.0
 requests>=2.32

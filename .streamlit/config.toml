@@ -1,32 +1,35 @@
-# Aparência da tela do sistema (estética "enterprise": neutra, densa e precisa)
+# Aparência da tela do sistema: tema escuro de "painel de operações".
+# As cores daqui pintam os widgets nativos (campos, menus, tabela, avisos)
+# e precisam combinar com as variáveis de src/estilo.py.
 
 [theme]
-base = "light"
+base = "dark"
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 headingFontWeights = [650, 600, 600, 600, 600, 600]
 baseFontSize = 14
-primaryColor = "#2457E6"
-backgroundColor = "#F6F7F9"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F172A"
-linkColor = "#2457E6"
-borderColor = "#E3E7ED"
+primaryColor = "#10B981"
+backgroundColor = "#08090C"
+secondaryBackgroundColor = "#131519"
+textColor = "#E5E5E5"
+linkColor = "#34D399"
+borderColor = "#22252B"
 showWidgetBorder = true
 baseRadius = "8px"
-buttonRadius = "6px"
-dataframeBorderColor = "#E3E7ED"
-dataframeHeaderBackgroundColor = "#F8FAFC"
-showSidebarBorder = false
+buttonRadius = "8px"
+dataframeBorderColor = "#1C1E23"
+dataframeHeaderBackgroundColor = "#0E0F13"
+showSidebarBorder = true
+chartCategoricalColors = ["#10B981"]
 
-# Barra lateral escura, como em painéis corporativos
+# Barra lateral: um tom abaixo do fundo, com borda fina
 [theme.sidebar]
-primaryColor = "#4C7DFF"
-backgroundColor = "#0B1220"
-secondaryBackgroundColor = "#141D2E"
-textColor = "#E2E8F0"
-linkColor = "#8FB0FF"
-borderColor = "#25314A"
+primaryColor = "#10B981"
+backgroundColor = "#0B0C0F"
+secondaryBackgroundColor = "#131519"
+textColor = "#D4D4D4"
+linkColor = "#34D399"
+borderColor = "#22252B"
 
 # Esconde o botão "Deploy" e deixa só o menu essencial
 [client]

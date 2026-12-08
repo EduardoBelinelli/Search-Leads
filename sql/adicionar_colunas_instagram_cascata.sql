@@ -34,7 +34,7 @@ alter table public.leads
 
 -- Favoritos que já existiam ganham um status inicial.
 -- Os sem Instagram e sem sugestão ficam 'pendente': o botão
--- "🔁 Reprocessar Instagram" passa a cascata completa neles.
+-- "Reprocessar Instagram" passa a cascata completa neles.
 update public.leads
 set instagram_status = case
         when coalesce(btrim(instagram), '') <> '' then 'encontrado'

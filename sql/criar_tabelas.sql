@@ -30,6 +30,7 @@ create table if not exists public.leads (
     instagram_status    text,                          -- encontrado, sugerido, nao_encontrado, pendente
     instagram_confianca integer,                       -- nota (0 a 100) da busca na Brave
     instagram_tentativas jsonb default '[]'::jsonb,    -- fontes/consultas tentadas e resultado
+    categoria           text not null default 'favorito', -- favorito (para vender) ou referencia (inspiração)
     created_at          timestamptz not null default now(),
     updated_at          timestamptz not null default now()
 );
@@ -74,6 +75,13 @@ alter table public.leads add column if not exists instagram_status text;
 alter table public.leads add column if not exists instagram_confianca integer;
 alter table public.leads add column if not exists instagram_tentativas jsonb default '[]'::jsonb;
 
+--     (categoria; o sql/adicionar_coluna_categoria.sql cria também a regra de valores)
+alter table public.leads add column if not exists categoria text not null default 'favorito';
+alter table public.leads drop constraint if exists leads_categoria_valida;
+alter table public.leads
+    add constraint leads_categoria_valida check (categoria in ('favorito', 'referencia'));
+create index if not exists idx_leads_categoria on public.leads (categoria);
+
 -- 4) Segurança: Row Level Security (RLS) ligado e SEM políticas públicas.
 --    Resultado: as chaves públicas (anon / publishable) não conseguem ler
 --    nem gravar nada. Só a chave secreta (secret / service_role), usada
@@ -82,3 +90,15 @@ alter table public.leads enable row level security;
 
 -- Camada extra: remove permissões dos papéis públicos nesta tabela.
 revoke all on public.leads from anon, authenticated;
+
+-- 5) Tabela dos leads vistos nas últimas 48 horas (só place_id + data).
+--    O sql/criar_tabela_leads_vistos.sql faz o mesmo, com mais explicações.
+create table if not exists public.leads_vistos (
+    place_id  text primary key,
+    visto_em  timestamptz not null default now()
+);
+create index if not exists idx_leads_vistos_visto_em on public.leads_vistos (visto_em);
+alter table public.leads_vistos enable row level security;
+revoke all on public.leads_vistos from anon, authenticated;
+grant usage on schema public to service_role;
+grant all on table public.leads_vistos to service_role;

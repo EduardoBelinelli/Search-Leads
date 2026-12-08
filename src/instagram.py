@@ -50,7 +50,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
-from urllib.parse import unquote, urldefrag, urljoin, urlparse
+from urllib.parse import quote_plus, unquote, urldefrag, urljoin, urlparse
 
 import requests
 import urllib3
@@ -73,12 +73,15 @@ ORIGENS_AUTOMATICAS = (ORIGEM_GOOGLE, ORIGEM_SITE, ORIGEM_BUSCA)
 # (A sugestão não entra aqui: ela nunca vai para o campo instagram sozinha.)
 PRIORIDADE = {ORIGEM_CONFIRMADO: 4, ORIGEM_GOOGLE: 3, ORIGEM_SITE: 2, ORIGEM_BUSCA: 1}
 
+# Chave do ícone de cada origem no dicionário central (src/icones.py)
 ICONES_ORIGEM = {
-    ORIGEM_CONFIRMADO: "✅", ORIGEM_GOOGLE: "📍", ORIGEM_SITE: "🌐", ORIGEM_BUSCA: "🔎",
+    ORIGEM_CONFIRMADO: "origem_confirmado", ORIGEM_GOOGLE: "origem_google",
+    ORIGEM_SITE: "origem_site", ORIGEM_BUSCA: "origem_busca",
 }
+# Nome curto de cada origem (também usado na coluna "Origem" da tabela)
 NOMES_ORIGEM = {
-    ORIGEM_CONFIRMADO: "confirmado", ORIGEM_GOOGLE: "google",
-    ORIGEM_SITE: "site", ORIGEM_BUSCA: "busca",
+    ORIGEM_CONFIRMADO: "Confirmado", ORIGEM_GOOGLE: "Google",
+    ORIGEM_SITE: "Site", ORIGEM_BUSCA: "Busca",
 }
 EXPLICACAO_ORIGEM = {
     ORIGEM_CONFIRMADO: "Confirmado por você",
@@ -1689,20 +1692,20 @@ def resumir(leads: list[dict], controle: ControleBrave | None) -> dict:
 
 def texto_resumo(resumo: dict) -> str:
     """
-    'Instagram: 14 de 20 — 📍 4 Google, 🌐 5 site, 🔎 5 busca | 💡 2 sugestões |
+    'Instagram: 14 de 20 — 4 Google, 5 site, 5 busca | 2 sugestões |
     4 não encontrados | 47 consultas Brave usadas'
     """
     if not resumo or not resumo.get("total"):
         return ""
     o = resumo["por_origem"]
-    fontes = [f"📍 {o[ORIGEM_GOOGLE]} Google", f"🌐 {o[ORIGEM_SITE]} site", f"🔎 {o[ORIGEM_BUSCA]} busca"]
+    fontes = [f"{o[ORIGEM_GOOGLE]} Google", f"{o[ORIGEM_SITE]} site", f"{o[ORIGEM_BUSCA]} busca"]
     if o.get(ORIGEM_CONFIRMADO):
-        fontes.append(f"✅ {o[ORIGEM_CONFIRMADO]} confirmado")
+        fontes.append(f"{o[ORIGEM_CONFIRMADO]} confirmado")
     partes = [f"Instagram: {resumo['encontrados']} de {resumo['total']} — " + ", ".join(fontes)]
-    partes.append(f"💡 {resumo['sugestoes']} sugest{'ão' if resumo['sugestoes'] == 1 else 'ões'}")
+    partes.append(f"{resumo['sugestoes']} sugest{'ão' if resumo['sugestoes'] == 1 else 'ões'}")
     partes.append(f"{resumo['nao_encontrados']} não encontrado{'' if resumo['nao_encontrados'] == 1 else 's'}")
     if resumo.get("pendentes"):
-        partes.append(f"⏳ {resumo['pendentes']} pendente{'' if resumo['pendentes'] == 1 else 's'}")
+        partes.append(f"{resumo['pendentes']} pendente{'' if resumo['pendentes'] == 1 else 's'}")
     usadas = resumo.get("consultas_brave", 0)
     partes.append(f"{usadas} consulta{'' if usadas == 1 else 's'} Brave usada{'' if usadas == 1 else 's'}")
     return " | ".join(partes)
@@ -1717,13 +1720,13 @@ def avisos_do_resumo(resumo: dict) -> list[str]:
     if resumo.get("erro_brave"):
         avisos.append(
             f"A busca na Brave parou: {resumo['erro_brave']} Google e site continuaram "
-            f"normalmente. {pendentes} lead(s) ficaram pendentes; use “🔁 Reprocessar "
+            f"normalmente. {pendentes} lead(s) ficaram pendentes; use “Reprocessar "
             "Instagram” depois."
         )
     elif resumo.get("limite_atingido"):
         avisos.append(
             f"Limite de {resumo.get('limite_brave', LIMITE_CONSULTAS_BRAVE)} consultas à Brave "
-            f"atingido nesta rodada: {pendentes} lead(s) ficaram pendentes. Use “🔁 Reprocessar "
+            f"atingido nesta rodada: {pendentes} lead(s) ficaram pendentes. Use “Reprocessar "
             "Instagram” depois para continuar."
         )
     elif not resumo.get("brave_configurada") and pendentes:
@@ -1734,16 +1737,35 @@ def avisos_do_resumo(resumo: dict) -> list[str]:
     return avisos
 
 
-def descrever_tentativa(t: dict) -> str:
-    """Uma etapa da linha do tempo, ex: "🔎 Busca 'nome + cidade': @fulano (confiança 88) ✅"."""
+# Estado de cada etapa da linha do tempo (a tela mostra um ícone para cada um)
+ESTADO_ACEITO = "aceito"
+ESTADO_SUGESTAO = "sugestao"
+ESTADO_PENDENTE = "pendente"
+PALAVRA_ESTADO = {ESTADO_ACEITO: "aceito", ESTADO_SUGESTAO: "sugestão", ESTADO_PENDENTE: "pendente"}
+
+
+def etapa_da_tentativa(t: dict) -> dict:
+    """
+    Uma etapa da linha do tempo, em partes:
+        {"fonte": "google"|"site"|"busca"|None,
+         "texto": "Busca 'nome + cidade': @fulano (confiança 88)",
+         "estado": "aceito"|"sugestao"|"pendente"|None,
+         "detalhe": " — motivo; ignorados: ..."}
+    """
     fonte, resultado = t.get("fonte"), t.get("resultado")
     usuario = f"@{t['usuario']}" if t.get("usuario") else ""
     motivo = f" — {t['motivo']}" if t.get("motivo") else ""
+
+    def etapa(texto: str, estado: str | None = None, detalhe: str = "") -> dict:
+        return {"fonte": fonte if fonte in ("google", "site", "busca") else None,
+                "texto": texto, "estado": estado, "detalhe": detalhe}
+
     if fonte == "google":
-        return {
-            "encontrado": f"📍 Google: {usuario} ✅",
-            "rejeitado": f"📍 Google: {usuario} (rejeitado por você)",
-        }.get(resultado, "📍 Google: não tinha")
+        if resultado == "encontrado":
+            return etapa(f"Google: {usuario}", ESTADO_ACEITO)
+        if resultado == "rejeitado":
+            return etapa(f"Google: {usuario} (rejeitado por você)")
+        return etapa("Google: não tinha")
     if fonte == "site":
         paginas = t.get("paginas") or 0
         texto_paginas = f"{paginas} página{'s' if paginas != 1 else ''}"
@@ -1751,38 +1773,155 @@ def descrever_tentativa(t: dict) -> str:
         nota = f", relação {t['confianca']}" if t.get("confianca") is not None else ""
         onde = f" em {t['onde']}" if t.get("onde") else ""
         if resultado == "encontrado":
-            return f"🌐 Site: {usuario}{onde} ({texto_paginas}{nota}) ✅{ignorados}"
+            return etapa(f"Site: {usuario}{onde} ({texto_paginas}{nota})", ESTADO_ACEITO, ignorados)
         if resultado == "sugerido":
-            return f"🌐 Site: {usuario}{onde} ({texto_paginas}{nota}) 💡{motivo}{ignorados}"
+            return etapa(f"Site: {usuario}{onde} ({texto_paginas}{nota})", ESTADO_SUGESTAO, f"{motivo}{ignorados}")
         if resultado == "sem_site":
-            return "🌐 Site: não tem site"
+            return etapa("Site: não tem site")
         if resultado == "nao_abriu":
-            return "🌐 Site: não abriu"
-        return f"🌐 Site: {texto_paginas}, nada{motivo}{ignorados}"
+            return etapa("Site: não abriu")
+        return etapa(f"Site: {texto_paginas}, nada", None, f"{motivo}{ignorados}")
     if fonte == "busca":
         rotulo = f" '{t['rotulo']}'" if t.get("rotulo") else ""
         confianca = f" (confiança {t['confianca']})" if t.get("confianca") is not None else ""
         cidade = f" ({t['cidade']})" if t.get("cidade") else ""
-        return {
-            "encontrado": f"🔎 Busca{rotulo}: {usuario}{confianca} ✅",
-            "sugerido": f"🔎 Busca{rotulo}: {usuario}{confianca} 💡{motivo}",
-            "baixa": f"🔎 Busca{rotulo}: {usuario}{confianca}, descartado",
-            "outra_cidade": f"🔎 Busca{rotulo}: {usuario} é de outra cidade{cidade}, descartado",
-            "nada": f"🔎 Busca{rotulo}: nada",
-            "erro": f"🔎 Busca{rotulo}: erro ⏳",
-            "limite": "🔎 Busca: limite de consultas atingido ⏳",
-            "interrompida": "🔎 Busca: parada (cota ou erro da Brave) ⏳",
-            "sem_chave": "🔎 Busca: chave da Brave não configurada ⏳",
-            "sem_nome": "🔎 Busca: lead sem nome",
-        }.get(resultado, f"🔎 Busca{rotulo}: {resultado}")
-    return "⚠️ Erro inesperado"
+        opcoes = {
+            "encontrado": (f"Busca{rotulo}: {usuario}{confianca}", ESTADO_ACEITO, ""),
+            "sugerido": (f"Busca{rotulo}: {usuario}{confianca}", ESTADO_SUGESTAO, motivo),
+            "baixa": (f"Busca{rotulo}: {usuario}{confianca}, descartado", None, ""),
+            "outra_cidade": (f"Busca{rotulo}: {usuario} é de outra cidade{cidade}, descartado", None, ""),
+            "nada": (f"Busca{rotulo}: nada", None, ""),
+            "erro": (f"Busca{rotulo}: erro", ESTADO_PENDENTE, ""),
+            "limite": ("Busca: limite de consultas atingido", ESTADO_PENDENTE, ""),
+            "interrompida": ("Busca: parada (cota ou erro da Brave)", ESTADO_PENDENTE, ""),
+            "sem_chave": ("Busca: chave da Brave não configurada", ESTADO_PENDENTE, ""),
+            "sem_nome": ("Busca: lead sem nome", None, ""),
+        }
+        texto, estado, detalhe = opcoes.get(resultado, (f"Busca{rotulo}: {resultado}", None, ""))
+        return etapa(texto, estado, detalhe)
+    return etapa("Erro inesperado")
+
+
+def descrever_tentativa(t: dict) -> str:
+    """Uma etapa como texto simples, ex: "Busca 'nome + cidade': @fulano (confiança 88) (aceito)"."""
+    e = etapa_da_tentativa(t)
+    estado = f" ({PALAVRA_ESTADO[e['estado']]})" if e["estado"] else ""
+    return f"{e['texto']}{estado}{e['detalhe']}"
+
+
+def etapas_da_linha_do_tempo(tentativas) -> list[dict]:
+    """A lista de tentativas (coluna instagram_tentativas) em partes (ver etapa_da_tentativa)."""
+    if not isinstance(tentativas, (list, tuple)):
+        return []
+    return [etapa_da_tentativa(t) for t in tentativas if isinstance(t, dict)]
 
 
 def linha_do_tempo(tentativas) -> list[str]:
-    """A lista de tentativas (coluna instagram_tentativas) como textos."""
+    """A lista de tentativas (coluna instagram_tentativas) como textos simples."""
     if not isinstance(tentativas, (list, tuple)):
         return []
     return [descrever_tentativa(t) for t in tentativas if isinstance(t, dict)]
+
+
+# ---------------------------------------------------------------------
+# Instagram colado à mão (só no perfil do lead, quando nada foi achado)
+# ---------------------------------------------------------------------
+
+# Finais que indicam um site, e não um @ (ex: "barbearia.com.br")
+FINAIS_DE_SITE = (".com", ".com.br", ".net", ".net.br", ".org", ".org.br", ".br", ".app", ".site")
+PARECE_LINK = re.compile(r"instagram\.com|instagr\.am|://|^www\.", re.IGNORECASE)
+
+
+def validar_instagram_manual(texto) -> tuple[str | None, str | None]:
+    """
+    Valida o que você colou no campo "Colar @ ou link do perfil".
+    Devolve (usuario, None) se for um perfil válido, ou (None, mensagem de erro).
+        '@Barbearia.X'                                  -> ('barbearia.x', None)
+        'https://www.instagram.com/barbearia.x/?hl=pt'  -> ('barbearia.x', None)
+        'https://www.instagram.com/p/C1abc/'            -> (None, 'Esse link é de um post...')
+    Usa a mesma normalização das fontes automáticas (normalizar_usuario e
+    extrair_usuario).
+    """
+    entrada = "" if _vazio(texto) else str(texto).strip()
+    if not entrada:
+        return None, "Cole o @ ou o link do perfil do Instagram."
+
+    sem_barras = entrada.strip("/")
+    if PARECE_LINK.search(entrada) or "/" in sem_barras:
+        endereco = entrada if re.match(r"^[a-z][a-z0-9+.-]*://", entrada, re.IGNORECASE) else "https://" + entrada.lstrip("/")
+        try:
+            partes = urlparse(endereco)
+            host = (partes.hostname or "").lower()
+        except ValueError:
+            return None, "Não entendi esse link. Cole o link do perfil ou só o @."
+        if host not in DOMINIOS_INSTAGRAM:
+            return None, "Esse link não é do Instagram. Cole o link do perfil ou só o @."
+        segmentos = [s.lower() for s in unquote(partes.path).split("/") if s]
+        if any(s in CAMINHOS_IGNORADOS for s in segmentos):
+            return None, (
+                "Esse link é de um post, reel ou story, não de um perfil. "
+                "Abra o perfil e copie o link dele (ou cole só o @)."
+            )
+        usuario = extrair_usuario(endereco)
+        if not usuario:
+            return None, "Não encontrei um perfil nesse link. Cole o link do perfil ou só o @."
+        return usuario, None
+
+    if not entrada.startswith("@") and entrada.lower().rstrip("/").endswith(FINAIS_DE_SITE):
+        return None, "Isso parece o endereço de um site. Cole o link do perfil do Instagram ou o @."
+    usuario = normalizar_usuario(entrada)
+    if not usuario:
+        return None, "Esse @ não é válido: use só letras, números, ponto e _ (até 30 caracteres)."
+    return usuario, None
+
+
+def pode_procurar_manual(lead: dict) -> bool:
+    """
+    True quando o perfil do lead deve mostrar "Procurar Instagram" e o campo
+    para colar o @: sem Instagram, sem sugestão pendente e com a busca
+    automática sem resultado (não encontrado ou pendente).
+    """
+    if normalizar_usuario(lead.get("instagram")) or normalizar_usuario(lead.get("instagram_sugerido")):
+        return False
+    status = lead.get("instagram_status")
+    return _vazio(status) or status in (STATUS_NAO_ENCONTRADO, STATUS_PENDENTE)
+
+
+def link_busca_google(nome, cidade) -> str:
+    """Pesquisa do Google: "nome do negócio" cidade instagram."""
+    partes = []
+    if not _vazio(nome):
+        partes.append(f'"{str(nome).strip()}"')
+    if not _vazio(cidade):
+        partes.append(str(cidade).strip())
+    partes.append("instagram")
+    return "https://www.google.com/search?q=" + quote_plus(" ".join(partes))
+
+
+def salvar_instagram_manual(lead_id: int, texto) -> str:
+    """
+    Grava o @ colado à mão como Instagram do lead (origem 'confirmado',
+    status 'encontrado'). Se o @ estava na lista de rejeitados, sai dela:
+    você disse que ele é o certo. Levanta ValueError se o texto não for
+    um perfil válido.
+    """
+    usuario, erro = validar_instagram_manual(texto)
+    if erro:
+        raise ValueError(erro)
+    atual = database.buscar_por_id(lead_id)
+    if not atual:
+        raise LookupError("Esse lead não existe mais no banco.")
+    rejeitados = [u for u in lista_rejeitados(atual.get("instagram_rejeitados")) if u != usuario]
+    database.atualizar_instagram(
+        lead_id,
+        {
+            "instagram": usuario, "instagram_origem": ORIGEM_CONFIRMADO,
+            "instagram_status": STATUS_ENCONTRADO, "instagram_sugerido": None,
+            "instagram_confianca": None, "instagram_rejeitados": sorted(rejeitados),
+        },
+        atual,
+    )
+    return usuario
 
 
 # ---------------------------------------------------------------------

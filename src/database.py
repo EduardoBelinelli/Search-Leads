@@ -8,6 +8,7 @@ IMPORTANTE: este módulo nunca imprime nem registra o valor das chaves.
 import base64
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,6 +22,20 @@ PASTA_PROJETO = Path(__file__).resolve().parent.parent
 load_dotenv(PASTA_PROJETO / ".env")
 
 TABELA = "leads"
+
+# Tabela que lembra os leads mostrados nas buscas (só place_id + data).
+# Criada por sql/criar_tabela_leads_vistos.sql.
+TABELA_VISTOS = "leads_vistos"
+
+# Por quantas horas um lead visto numa busca fica escondido das próximas.
+# Mude só este número para outro prazo (e o '48 hours' do
+# sql/limpeza_automatica_opcional.sql, se você usar a limpeza automática).
+HORAS_LEADS_VISTOS = 48
+
+# Categoria de um lead salvo (coluna criada por sql/adicionar_coluna_categoria.sql)
+CATEGORIA_FAVORITO = "favorito"      # lead para vender: aparece em Meus leads
+CATEGORIA_REFERENCIA = "referencia"  # site/Instagram bonito, guardado como inspiração
+CATEGORIAS_VALIDAS = (CATEGORIA_FAVORITO, CATEGORIA_REFERENCIA)
 
 # Status possíveis de um lead no funil de vendas
 STATUS_VALIDOS = [
@@ -57,6 +72,7 @@ COLUNAS_PERMITIDAS = {
     "instagram_status",
     "instagram_confianca",
     "instagram_tentativas",
+    "categoria",
 }
 
 # Colunas do Instagram (criadas por sql/adicionar_colunas_instagram.sql).
@@ -410,6 +426,133 @@ def atualizar_instagram(lead_id: int, mudancas: dict, atual: dict | None = None)
     return resposta.data[0] if resposta.data else None
 
 
+def mudar_categoria(lead_id: int, categoria: str, status: str | None = None) -> dict | None:
+    """
+    Move um lead salvo entre Meus leads ('favorito') e Referências
+    ('referencia'). Opcionalmente troca também o status (ex: 'novo').
+    """
+    if categoria not in CATEGORIAS_VALIDAS:
+        raise ValueError(f"Categoria inválida: '{categoria}'.")
+    mudancas = {"categoria": categoria}
+    if status is not None:
+        if status not in STATUS_VALIDOS:
+            raise ValueError(f"Status inválido: '{status}'.")
+        mudancas["status"] = status
+    resposta = get_client().table(TABELA).update(mudancas).eq("id", int(lead_id)).execute()
+    return resposta.data[0] if resposta.data else None
+
+
+# ---------------------------------------------------------------------
+# Leads vistos nas últimas 48 horas (tabela leads_vistos)
+# ---------------------------------------------------------------------
+# Só guardamos o place_id e a data. Nenhum outro dado do lead.
+
+def _agora_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _texto_data(momento: datetime) -> str:
+    """Data no formato que o Supabase entende (UTC, terminando em Z)."""
+    return momento.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _limite_vistos() -> str:
+    """Momento de corte: o que foi visto antes disto já pode aparecer de novo."""
+    return _texto_data(_agora_utc() - timedelta(hours=HORAS_LEADS_VISTOS))
+
+
+def limpar_vistos_antigos() -> int:
+    """Apaga os registros vistos há mais de HORAS_LEADS_VISTOS. Devolve quantos."""
+    resposta = (
+        get_client().table(TABELA_VISTOS).delete().lt("visto_em", _limite_vistos()).execute()
+    )
+    return len(resposta.data or [])
+
+
+def buscar_vistos_recentes(place_ids: list[str]) -> set[str]:
+    """Dos place_ids informados, devolve os vistos nas últimas HORAS_LEADS_VISTOS."""
+    vistos: set[str] = set()
+    limite = _limite_vistos()
+    for i in range(0, len(place_ids), 100):
+        bloco = place_ids[i : i + 100]
+        resposta = (
+            get_client()
+            .table(TABELA_VISTOS)
+            .select("place_id")
+            .in_("place_id", bloco)
+            .gte("visto_em", limite)
+            .execute()
+        )
+        vistos.update(linha["place_id"] for linha in resposta.data or [])
+    return vistos
+
+
+def marcar_como_vistos(place_ids: list[str]) -> int:
+    """
+    Grava (ou atualiza a data de) cada place_id em leads_vistos.
+    Devolve quantos foram gravados.
+    """
+    unicos = list(dict.fromkeys(pid for pid in place_ids if pid))
+    if not unicos:
+        return 0
+    agora = _texto_data(_agora_utc())
+    total = 0
+    for i in range(0, len(unicos), 500):
+        dados = [{"place_id": pid, "visto_em": agora} for pid in unicos[i : i + 500]]
+        resposta = (
+            get_client().table(TABELA_VISTOS).upsert(dados, on_conflict="place_id").execute()
+        )
+        total += len(resposta.data or [])
+    return total
+
+
+def contar_vistos() -> int:
+    """Quantos place_ids estão guardados em leads_vistos agora."""
+    resposta = (
+        get_client().table(TABELA_VISTOS).select("place_id", count="exact").limit(1).execute()
+    )
+    return resposta.count or 0
+
+
+def esquecer_vistos() -> int:
+    """Apaga a tabela leads_vistos inteira. Devolve quantos registros apagou."""
+    # O Supabase exige um filtro para apagar; este pega todas as linhas
+    # (visto_em nunca é vazio).
+    resposta = (
+        get_client()
+        .table(TABELA_VISTOS)
+        .delete()
+        .gte("visto_em", "1970-01-01T00:00:00Z")
+        .execute()
+    )
+    return len(resposta.data or [])
+
+
+def falta_tabela(erro: Exception) -> bool:
+    """True se o erro do Supabase for 'essa tabela não existe'."""
+    texto = str(erro)
+    return any(
+        codigo in texto
+        for codigo in ("PGRST205", "42P01", "Could not find the table", "relation")
+    ) and "column" not in texto
+
+
+def falta_tabela_vistos(erro: Exception) -> bool:
+    """True se o erro for 'a tabela leads_vistos não existe'."""
+    return falta_tabela(erro) and TABELA_VISTOS in str(erro)
+
+
+def tabela_vistos_existe() -> bool:
+    """A tabela é criada por sql/criar_tabela_leads_vistos.sql."""
+    try:
+        get_client().table(TABELA_VISTOS).select("place_id").limit(1).execute()
+        return True
+    except Exception as erro:  # noqa: BLE001
+        if falta_tabela(erro):
+            return False
+        raise
+
+
 # ---------------------------------------------------------------------
 # Conferência das colunas criadas pelos arquivos SQL de atualização
 # ---------------------------------------------------------------------
@@ -440,9 +583,22 @@ def colunas_cascata_existem() -> bool:
     return coluna_existe(",".join(COLUNAS_INSTAGRAM_CASCATA))
 
 
+def coluna_categoria_existe() -> bool:
+    """A coluna 'categoria' é criada por sql/adicionar_coluna_categoria.sql."""
+    return coluna_existe("categoria")
+
+
+def falta_coluna_categoria(erro: Exception) -> bool:
+    """True se o erro for 'falta a coluna categoria' (ou a regra de valores dela)."""
+    texto = str(erro)
+    return (falta_coluna(erro) and "categoria" in texto) or "leads_categoria_valida" in texto
+
+
 def falta_coluna(erro: Exception) -> bool:
     """True se o erro do Supabase for 'essa coluna não existe na tabela'."""
     texto = str(erro)
+    if falta_tabela(erro):
+        return False
     return any(
         codigo in texto for codigo in ("42703", "PGRST204", "does not exist", "Could not find")
     )

@@ -1,6 +1,8 @@
 """
 Testa a busca de leads no Google pelo terminal.
-NÃO salva nada no banco (no sistema, só os favoritos são salvos).
+NÃO salva os leads no banco (no sistema, só os favoritos são salvos).
+Atenção: os leads mostrados entram em leads_vistos (só o place_id) e ficam
+escondidos das buscas da tela por 48 horas, como numa busca normal.
 
 Como rodar (com o ambiente virtual ativo):
     python testar_busca.py
@@ -96,9 +98,13 @@ def main() -> int:
     print("\n--- RESUMO ---")
     print(f"  Busca feita:              {resumo['busca']}")
     print(f"  Pedidos:                  {resumo['pedidos']}")
-    print(f"  Encontrados no Google:    {resumo['encontrados']}")
-    print(f"  Já favoritados (ocultos): {resumo['ocultados']}")
+    print(f"  Olhados no Google:        {resumo['encontrados']}")
+    print(f"  Ocultos (vistos 48h):     {resumo['ocultados_vistos']}")
+    print(f"  Ocultos (já salvos):      {resumo['ocultados_salvos']}")
+    print(f"  Páginas do Google usadas: {resumo['paginas_google']}")
     print(f"  Novos para avaliar:       {resumo['novos']}")
+    for aviso in resumo.get("avisos") or []:
+        print(f"  [AVISO] {aviso}")
     print(f"  {instagram.texto_resumo(resumo['instagram'])}")
     for aviso in instagram.avisos_do_resumo(resumo["instagram"]):
         print(f"  [AVISO] {aviso}")

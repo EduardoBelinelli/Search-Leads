@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Limpeza: Instagrams aceitos pela BUSCA (Brave) voltam a ser SUGESTÃO,
--- para você revisar um por um em "Meus leads" -> "🔍 Revisar Instagram".
+-- para você revisar um por um em "Meus leads" -> "Revisar Instagram".
 --
 -- Cole este arquivo inteiro no SQL Editor do Supabase e clique em "Run".
 -- Só mexe nos de origem 'busca'. Os de origem 'confirmado', 'google' e
